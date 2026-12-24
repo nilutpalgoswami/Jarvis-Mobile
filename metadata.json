@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS",
+  "description": "Personal AI Assistant with real-time voice, holographic arc reactor HUD, system diagnostics, and intelligent agent protocols.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
