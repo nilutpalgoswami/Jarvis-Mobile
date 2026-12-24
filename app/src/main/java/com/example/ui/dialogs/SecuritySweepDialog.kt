@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -28,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,13 +48,15 @@ import com.example.ui.theme.DeepVoid
 import com.example.ui.theme.HologramDark
 import com.example.ui.theme.TextHoloCyan
 import com.example.ui.theme.TextHoloDim
-import com.example.ui.theme.TextHoloWhite
+import com.example.viewmodel.DiagnosticCheck
+import com.example.viewmodel.DiagnosticStatus
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
 fun SecuritySweepDialog(
-    accentColor: Color,
+    checks: List<DiagnosticCheck>,
+    onRescan: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "RadarSweep")
@@ -88,49 +91,57 @@ fun SecuritySweepDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Shield,
-                            contentDescription = null,
+                            contentDescription = "Diagnostics",
                             tint = Color(0xFFFF9500),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "SECURITY PERIMETER SWEEP",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFF9500)
-                        )
+                        Column {
+                            Text(
+                                text = "LOCAL SYSTEM DIAGNOSTIC",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF9500)
+                            )
+                            Text(
+                                text = "App-scoped Android checks only",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 8.sp,
+                                color = TextHoloDim
+                            )
+                        }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_diagnostics_button")
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = "Close Diagnostics",
                             tint = TextHoloDim
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Radar Canvas
+                // Radar Canvas (visual indicator)
                 Box(
-                    modifier = Modifier.size(110.dp),
+                    modifier = Modifier.size(96.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(110.dp)) {
+                    Canvas(modifier = Modifier.size(96.dp)) {
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val radius = size.minDimension / 2f * 0.9f
 
-                        // Circles
                         drawCircle(color = Color(0xFFFF9500).copy(alpha = 0.2f), radius = radius, style = Stroke(1.dp.toPx()))
                         drawCircle(color = Color(0xFFFF9500).copy(alpha = 0.3f), radius = radius * 0.65f, style = Stroke(1.dp.toPx()))
                         drawCircle(color = Color(0xFFFF9500).copy(alpha = 0.4f), radius = radius * 0.3f, style = Stroke(1.dp.toPx()))
 
-                        // Crosshair
                         drawLine(color = Color(0xFFFF9500).copy(alpha = 0.3f), start = Offset(center.x, 0f), end = Offset(center.x, size.height), strokeWidth = 1.dp.toPx())
                         drawLine(color = Color(0xFFFF9500).copy(alpha = 0.3f), start = Offset(0f, center.y), end = Offset(size.width, center.y), strokeWidth = 1.dp.toPx())
 
-                        // Radar beam
                         val rad = Math.toRadians(sweepAngle.toDouble())
                         val targetX = center.x + (cos(rad) * radius).toFloat()
                         val targetY = center.y + (sin(rad) * radius).toFloat()
@@ -143,9 +154,9 @@ fun SecuritySweepDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Diagnostic Checklist
+                // Real local checks
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -154,27 +165,55 @@ fun SecuritySweepDialog(
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    CheckRow("NEURAL FIREWALL", "PASS (ACTIVE)")
-                    CheckRow("BIOMETRIC ACCESS", "AUTHORIZED")
-                    CheckRow("TELEMETRY SENSORS", "CALIBRATED")
-                    CheckRow("MEMORY INTEGRITY", "0 BREACHES")
-                    CheckRow("NETWORK THREAT LEVEL", "LOW / SECURED")
+                    if (checks.isEmpty()) {
+                        Text(
+                            text = "No diagnostic snapshot available yet.",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = TextHoloDim
+                        )
+                    } else {
+                        checks.forEach { check ->
+                            CheckRow(check)
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                Button(
-                    onClick = onDismiss,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9500))
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "PERIMETER SECURED",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black
-                    )
+                    OutlinedButton(
+                        onClick = onRescan,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("rescan_diagnostics_button")
+                    ) {
+                        Text(
+                            text = "REFRESH",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFF9500)
+                        )
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("dismiss_diagnostics_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9500))
+                    ) {
+                        Text(
+                            text = "CLOSE",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black
+                        )
+                    }
                 }
             }
         }
@@ -182,23 +221,31 @@ fun SecuritySweepDialog(
 }
 
 @Composable
-fun CheckRow(name: String, status: String) {
+fun CheckRow(check: DiagnosticCheck) {
+    val statusColor = when (check.status) {
+        DiagnosticStatus.PASS -> Color(0xFF00FF88)
+        DiagnosticStatus.WARN -> Color(0xFFFFCC00)
+        DiagnosticStatus.FAIL -> Color(0xFFFF3366)
+        DiagnosticStatus.INFO -> TextHoloCyan
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "▸ $name",
+            text = "▸ ${check.name}",
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = TextHoloCyan
+            fontSize = 9.sp,
+            color = TextHoloCyan,
+            modifier = Modifier.weight(1f)
         )
         Text(
-            text = status,
+            text = check.value,
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF00FF88)
+            color = statusColor
         )
     }
 }

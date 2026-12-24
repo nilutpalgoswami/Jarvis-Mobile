@@ -12,11 +12,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 class SpeechManager(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
+    private var isDestroyed = false
+
+    private val sessionCounter = AtomicLong(0L)
+    @Volatile
+    private var activeSessionId: Long = 0L
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -24,94 +30,143 @@ class SpeechManager(private val context: Context) {
     private val _audioRmsLevel = MutableStateFlow(0f)
     val audioRmsLevel: StateFlow<Float> = _audioRmsLevel.asStateFlow()
 
+    private val _isAvailable = MutableStateFlow(checkAvailabilitySafe())
+    val isAvailable: StateFlow<Boolean> = _isAvailable.asStateFlow()
+
     private var onSpeechResultCallback: ((String) -> Unit)? = null
-    private var onErrorCallback: ((String) -> Unit)? = null
+    private var onErrorCallback: ((message: String, isWarning: Boolean) -> Unit)? = null
 
     init {
         mainHandler.post {
-            initializeRecognizer()
+            if (!isDestroyed) {
+                initializeRecognizer()
+            }
         }
     }
 
+    private fun checkAvailabilitySafe(): Boolean {
+        return try {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun refreshAvailability(): Boolean {
+        val available = checkAvailabilitySafe()
+        _isAvailable.value = available
+        return available
+    }
+
     private fun initializeRecognizer() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        if (isDestroyed) return
+
+        val available = refreshAvailability()
+        if (!available) {
+            destroyRecognizerOnly()
             return
         }
 
-        try {
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {}
+        destroyRecognizerOnly()
 
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    _isListening.value = true
+        speechRecognizer = try {
+            SpeechRecognizer.createSpeechRecognizer(context).apply {
+                setRecognitionListener(createListener())
+            }
+        } catch (_: Exception) {
+            _isAvailable.value = false
+            null
+        }
+    }
+
+    private fun createListener(): RecognitionListener = object : RecognitionListener {
+        private fun isCurrentSession(): Boolean {
+            return !isDestroyed && activeSessionId != 0L
+        }
+
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (!isCurrentSession()) return
+            _isListening.value = true
+        }
+
+        override fun onBeginningOfSpeech() {
+            if (!isCurrentSession()) return
+            _isListening.value = true
+        }
+
+        override fun onRmsChanged(rmsdB: Float) {
+            if (!isCurrentSession()) return
+            // Normalize -2dB to 10dB -> 0.0f to 1.0f
+            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            _audioRmsLevel.value = normalized
+        }
+
+        override fun onBufferReceived(buffer: ByteArray?) {}
+
+        override fun onEndOfSpeech() {
+            if (!isCurrentSession()) return
+            _audioRmsLevel.value = 0f
+        }
+
+        override fun onError(error: Int) {
+            val expectedSession = activeSessionId
+            if (isDestroyed || expectedSession == 0L) {
+                resetListeningState()
+                return
+            }
+            activeSessionId = 0L
+            resetListeningState()
+
+            val (message, isWarning) = mapError(error)
+            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                mainHandler.post {
+                    if (!isDestroyed) initializeRecognizer()
                 }
+            }
+            val cb = onErrorCallback
+            clearSessionCallbacks()
+            cb?.invoke(message, isWarning)
+        }
 
-                override fun onBeginningOfSpeech() {
-                    _isListening.value = true
-                }
+        override fun onResults(results: Bundle?) {
+            val expectedSession = activeSessionId
+            if (isDestroyed || expectedSession == 0L) {
+                resetListeningState()
+                return
+            }
+            activeSessionId = 0L
+            resetListeningState()
 
-                override fun onRmsChanged(rmsdB: Float) {
-                    // Normalize -2dB to 10dB -> 0.0f to 1.0f
-                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                    _audioRmsLevel.value = normalized
-                }
+            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            val text = matches?.firstOrNull()?.trim()
+            val resultCb = onSpeechResultCallback
+            val errorCb = onErrorCallback
+            clearSessionCallbacks()
 
-                override fun onBufferReceived(buffer: ByteArray?) {}
+            if (!text.isNullOrBlank()) {
+                resultCb?.invoke(text)
+            } else {
+                errorCb?.invoke("No speech detected", false)
+            }
+        }
 
-                override fun onEndOfSpeech() {
-                    _isListening.value = false
-                    _audioRmsLevel.value = 0f
-                }
+        override fun onPartialResults(partialResults: Bundle?) {}
 
-                override fun onError(error: Int) {
-                    _isListening.value = false
-                    _audioRmsLevel.value = 0f
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
 
-                    when (error) {
-                        // Normal quiet timeouts - do not trigger scary warnings
-                        SpeechRecognizer.ERROR_NO_MATCH,
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                            // User simply didn't speak or pause was reached
-                        }
-                        // Client-side cancellation or stop
-                        SpeechRecognizer.ERROR_CLIENT -> {
-                            // Intentional stop or cancel by client
-                        }
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                            // Recover by resetting recognizer on main thread
-                            mainHandler.post { initializeRecognizer() }
-                        }
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                            onErrorCallback?.invoke("Audio permission required")
-                        }
-                        SpeechRecognizer.ERROR_NETWORK -> {
-                            onErrorCallback?.invoke("Speech recognition network unavailable")
-                        }
-                        SpeechRecognizer.ERROR_AUDIO -> {
-                            onErrorCallback?.invoke("Audio recording error")
-                        }
-                        else -> {
-                            // Silently return to standby without spamming terminal
-                        }
-                    }
-                }
-
-                override fun onResults(results: Bundle?) {
-                    _isListening.value = false
-                    _audioRmsLevel.value = 0f
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull()?.trim()
-                    if (!text.isNullOrBlank()) {
-                        onSpeechResultCallback?.invoke(text)
-                    }
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {}
-
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
+    internal fun mapError(error: Int): Pair<String, Boolean> {
+        return when (error) {
+            SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized. Please try again." to false
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out." to false
+            SpeechRecognizer.ERROR_CLIENT -> "Speech recognition stopped." to false
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy; resetting." to true
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required." to true
+            SpeechRecognizer.ERROR_NETWORK -> "Speech recognition network unavailable." to true
+            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition network timed out." to true
+            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error." to true
+            SpeechRecognizer.ERROR_SERVER -> "Speech recognition server error." to true
+            else -> "Speech recognition ended (code $error)." to false
         }
     }
 
@@ -119,25 +174,50 @@ class SpeechManager(private val context: Context) {
         onResult: (String) -> Unit,
         onError: (String) -> Unit
     ) {
-        onSpeechResultCallback = onResult
-        onErrorCallback = onError
+        startListening(
+            onResult = onResult,
+            onErrorWithSeverity = { msg, _ -> onError(msg) }
+        )
+    }
+
+    fun startListening(
+        onResult: (String) -> Unit,
+        onErrorWithSeverity: (message: String, isWarning: Boolean) -> Unit
+    ) {
+        if (isDestroyed) {
+            onErrorWithSeverity("Speech recognizer is closed.", true)
+            return
+        }
 
         mainHandler.post {
+            if (isDestroyed) {
+                onErrorWithSeverity("Speech recognizer is closed.", true)
+                return@post
+            }
+
             if (speechRecognizer == null) {
                 initializeRecognizer()
             }
 
             if (speechRecognizer == null) {
-                onError("Speech recognition not available on this device")
+                resetListeningState()
+                onErrorWithSeverity("Speech recognition is not available on this device.", true)
                 return@post
             }
 
-            // If already listening, cancel first to avoid ERROR_BUSY
-            if (_isListening.value) {
+            // Cancel any previous active session before starting a new one.
+            if (activeSessionId != 0L || _isListening.value) {
+                activeSessionId = 0L
                 try {
                     speechRecognizer?.cancel()
                 } catch (_: Exception) {}
+                resetListeningState()
             }
+
+            val newSessionId = sessionCounter.incrementAndGet()
+            activeSessionId = newSessionId
+            onSpeechResultCallback = onResult
+            onErrorCallback = onErrorWithSeverity
 
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -147,43 +227,74 @@ class SpeechManager(private val context: Context) {
             }
 
             try {
-                speechRecognizer?.startListening(intent)
                 _isListening.value = true
+                speechRecognizer?.startListening(intent)
+            } catch (e: SecurityException) {
+                if (activeSessionId == newSessionId) activeSessionId = 0L
+                resetListeningState()
+                clearSessionCallbacks()
+                onErrorWithSeverity("Microphone permission denied.", true)
             } catch (e: Exception) {
-                _isListening.value = false
-                onError("Mic activation error: ${e.localizedMessage}")
+                if (activeSessionId == newSessionId) activeSessionId = 0L
+                resetListeningState()
+                clearSessionCallbacks()
+                onErrorWithSeverity("Mic activation error: ${e.localizedMessage ?: "unknown error"}", true)
             }
         }
     }
 
     fun stopListening() {
         mainHandler.post {
+            if (isDestroyed) return@post
             try {
                 speechRecognizer?.stopListening()
-            } catch (_: Exception) {}
-            _isListening.value = false
+            } catch (_: Exception) {
+                activeSessionId = 0L
+                clearSessionCallbacks()
+                resetListeningState()
+            }
             _audioRmsLevel.value = 0f
         }
     }
 
     fun cancel() {
+        activeSessionId = 0L
+        clearSessionCallbacks()
+        resetListeningState()
         mainHandler.post {
+            if (isDestroyed) return@post
             try {
                 speechRecognizer?.cancel()
             } catch (_: Exception) {}
-            _isListening.value = false
-            _audioRmsLevel.value = 0f
+            resetListeningState()
         }
     }
 
     fun destroy() {
+        isDestroyed = true
+        activeSessionId = 0L
+        clearSessionCallbacks()
+        resetListeningState()
+        mainHandler.removeCallbacksAndMessages(null)
         mainHandler.post {
-            try {
-                speechRecognizer?.destroy()
-            } catch (_: Exception) {}
-            speechRecognizer = null
-            _isListening.value = false
-            _audioRmsLevel.value = 0f
+            destroyRecognizerOnly()
         }
+    }
+
+    private fun destroyRecognizerOnly() {
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
+        speechRecognizer = null
+    }
+
+    private fun clearSessionCallbacks() {
+        onSpeechResultCallback = null
+        onErrorCallback = null
+    }
+
+    private fun resetListeningState() {
+        _isListening.value = false
+        _audioRmsLevel.value = 0f
     }
 }

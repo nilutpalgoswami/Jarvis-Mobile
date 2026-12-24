@@ -67,10 +67,20 @@ fun MemoryBankDialog(
         if (searchQuery.isBlank()) memories
         else memories.filter {
             it.key.contains(searchQuery, ignoreCase = true) ||
-                    it.value.contains(searchQuery, ignoreCase = true) ||
-                    it.category.contains(searchQuery, ignoreCase = true)
+                it.value.contains(searchQuery, ignoreCase = true) ||
+                it.category.contains(searchQuery, ignoreCase = true)
         }
     }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = accentColor,
+        unfocusedBorderColor = BorderDim,
+        focusedTextColor = TextHoloWhite,
+        unfocusedTextColor = TextHoloCyan,
+        focusedLabelColor = accentColor,
+        unfocusedLabelColor = TextHoloDim,
+        cursorColor = accentColor
+    )
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -94,7 +104,10 @@ fun MemoryBankDialog(
                         fontWeight = FontWeight.Bold,
                         color = accentColor
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_memory_bank_button")
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Memory Bank",
@@ -103,7 +116,7 @@ fun MemoryBankDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 // Search & Add Bar
                 Row(
@@ -113,22 +126,28 @@ fun MemoryBankDialog(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Filter memories...", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextHoloDim) },
-                        modifier = Modifier.weight(1f).testTag("memory_search_input"),
+                        placeholder = {
+                            Text(
+                                "Filter memories...",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = TextHoloDim
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("memory_search_input"),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = BorderDim,
-                            focusedTextColor = TextHoloWhite,
-                            unfocusedTextColor = TextHoloCyan
-                        )
+                        colors = fieldColors
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
                         onClick = { showAddForm = !showAddForm },
                         modifier = Modifier
+                            .size(48.dp)
                             .background(accentColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
                             .border(1.dp, accentColor, RoundedCornerShape(6.dp))
+                            .testTag("toggle_add_memory_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -152,16 +171,22 @@ fun MemoryBankDialog(
                                 value = newKey,
                                 onValueChange = { newKey = it },
                                 label = { Text("Topic / Key (e.g. Favorite Food)", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
-                                modifier = Modifier.fillMaxWidth().testTag("memory_key_input"),
-                                singleLine = true
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("memory_key_input"),
+                                singleLine = true,
+                                colors = fieldColors
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             OutlinedTextField(
                                 value = newValue,
                                 onValueChange = { newValue = it },
                                 label = { Text("Value (e.g. Shawarma)", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
-                                modifier = Modifier.fillMaxWidth().testTag("memory_val_input"),
-                                singleLine = true
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("memory_val_input"),
+                                singleLine = true,
+                                colors = fieldColors
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(
@@ -173,7 +198,9 @@ fun MemoryBankDialog(
                                         showAddForm = false
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().testTag("save_memory_button"),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("save_memory_button"),
                                 colors = ButtonDefaults.buttonColors(containerColor = accentColor)
                             ) {
                                 Text("COMMIT TO MEMORY", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Color.Black)
@@ -189,6 +216,7 @@ fun MemoryBankDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
+                        .testTag("memory_list")
                 ) {
                     if (filteredMemories.isEmpty()) {
                         item {
@@ -223,7 +251,7 @@ fun MemoryRow(
             .padding(vertical = 3.dp)
             .background(HologramDark, RoundedCornerShape(4.dp))
             .border(1.dp, BorderDim, RoundedCornerShape(4.dp))
-            .padding(8.dp)
+            .padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -247,13 +275,13 @@ fun MemoryRow(
             }
             IconButton(
                 onClick = { onDelete(memory) },
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.testTag("delete_memory_button_${memory.id}")
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
-                    contentDescription = "Delete Memory",
+                    contentDescription = "Delete Memory ${memory.key}",
                     tint = Color(0xFFFF3366),
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

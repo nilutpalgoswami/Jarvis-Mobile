@@ -29,6 +29,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -39,19 +40,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.HudTheme
-import com.example.ui.theme.BorderBright
 import com.example.ui.theme.BorderDim
 import com.example.ui.theme.DeepVoid
 import com.example.ui.theme.HologramDark
 import com.example.ui.theme.TextHoloCyan
 import com.example.ui.theme.TextHoloDim
 import com.example.ui.theme.TextHoloWhite
+import java.util.Locale
 
 @Composable
 fun SettingsDrawer(
@@ -66,10 +69,10 @@ fun SettingsDrawer(
     onSaveSpeechTuning: (Float, Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var editAssistantName by remember { mutableStateOf(assistantName) }
-    var editUserName by remember { mutableStateOf(userName) }
-    var pitch by remember { mutableFloatStateOf(ttsPitch) }
-    var rate by remember { mutableFloatStateOf(ttsRate) }
+    var editAssistantName by remember(assistantName) { mutableStateOf(assistantName) }
+    var editUserName by remember(userName) { mutableStateOf(userName) }
+    var pitch by remember(ttsPitch) { mutableFloatStateOf(ttsPitch) }
+    var rate by remember(ttsRate) { mutableFloatStateOf(ttsRate) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -93,11 +96,14 @@ fun SettingsDrawer(
                     Text(
                         text = "⚙ PROTOCOL CONFIGURATION",
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = currentTheme.color
                     )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_settings_button")
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close Settings",
@@ -106,7 +112,7 @@ fun SettingsDrawer(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Assistant & User Identity Section
                 Text(
@@ -121,7 +127,9 @@ fun SettingsDrawer(
                     value = editAssistantName,
                     onValueChange = { editAssistantName = it },
                     label = { Text("Assistant Designation", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
-                    modifier = Modifier.fillMaxWidth().testTag("assistant_name_input"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("assistant_name_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = currentTheme.color,
                         unfocusedBorderColor = BorderDim,
@@ -136,7 +144,9 @@ fun SettingsDrawer(
                     value = editUserName,
                     onValueChange = { editUserName = it },
                     label = { Text("User Honorific / Address", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
-                    modifier = Modifier.fillMaxWidth().testTag("user_address_input"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("user_address_input"),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = currentTheme.color,
                         unfocusedBorderColor = BorderDim,
@@ -148,7 +158,7 @@ fun SettingsDrawer(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // HUD Color Accent Selector
+                // HUD Color Accent Selector (saved immediately on tap)
                 Text(
                     text = "ARC REACTOR HUE",
                     fontFamily = FontFamily.Monospace,
@@ -156,24 +166,34 @@ fun SettingsDrawer(
                     fontWeight = FontWeight.Bold,
                     color = TextHoloDim
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    HudTheme.values().forEach { theme ->
+                    HudTheme.entries.forEach { theme ->
                         val isSelected = theme == currentTheme
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(38.dp)
-                                .background(theme.color.copy(alpha = if (isSelected) 1f else 0.2f), CircleShape)
-                                .border(
-                                    width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) Color.White else BorderDim,
-                                    shape = CircleShape
-                                )
+                                .minimumInteractiveComponentSize()
                                 .clickable { onSelectTheme(theme) }
-                        )
+                                .semantics {
+                                    contentDescription = "Select ${theme.displayName} theme${if (isSelected) ", selected" else ""}"
+                                }
+                                .testTag("theme_swatch_${theme.name.lowercase(Locale.US)}")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(theme.color.copy(alpha = if (isSelected) 1f else 0.25f), CircleShape)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) Color.White else BorderDim,
+                                        shape = CircleShape
+                                    )
+                            )
+                        }
                     }
                 }
 
@@ -192,8 +212,18 @@ fun SettingsDrawer(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("PITCH: ${String.format("%.2f", pitch)}x", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = TextHoloCyan)
-                    Text("RATE: ${String.format("%.2f", rate)}x", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = TextHoloCyan)
+                    Text(
+                        "PITCH: ${String.format(Locale.US, "%.2f", pitch)}x",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = TextHoloCyan
+                    )
+                    Text(
+                        "RATE: ${String.format(Locale.US, "%.2f", rate)}x",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = TextHoloCyan
+                    )
                 }
                 Slider(
                     value = pitch,
@@ -210,7 +240,7 @@ fun SettingsDrawer(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // API Status Indicator
+                // API Key Configuration Indicator (truthful: key presence does not guarantee live connectivity)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -227,7 +257,7 @@ fun SettingsDrawer(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isApiKeyPresent) "GEMINI NEURAL LINK: ACTIVE" else "GEMINI NEURAL LINK: STANDBY",
+                                text = if (isApiKeyPresent) "GEMINI API KEY: CONFIGURED" else "GEMINI API KEY: MISSING",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -237,9 +267,9 @@ fun SettingsDrawer(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isApiKeyPresent) {
-                                "Connected to Google Gemini generative intelligence via AI Studio."
+                                "Key detected in BuildConfig. Live connectivity is verified when a Gemini request runs."
                             } else {
-                                "Running autonomous offline Mark LIV protocols. Set GEMINI_API_KEY in Secrets Panel for full cloud intelligence."
+                                "Local device commands remain available. Set GEMINI_API_KEY in AI Studio Secrets for generative AI."
                             },
                             fontFamily = FontFamily.Monospace,
                             fontSize = 9.sp,

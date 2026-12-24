@@ -16,11 +16,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.sin
 
+/**
+ * Displays live microphone RMS level while listening and an animated cadence indicator
+ * while TTS speech output is active.
+ */
 @Composable
 fun WaveformVisualizer(
     modifier: Modifier = Modifier,
@@ -30,6 +36,7 @@ fun WaveformVisualizer(
     accentColor: Color,
     isMuted: Boolean = false
 ) {
+    val safeBarCount = barCount.coerceAtLeast(2)
     val infiniteTransition = rememberInfiniteTransition(label = "WaveformAnim")
     val phase by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -41,14 +48,26 @@ fun WaveformVisualizer(
         label = "WavePhase"
     )
 
-    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
+    val a11yLabel = when {
+        isMuted -> "Audio visualizer muted"
+        audioLevel > 0.1f -> "Audio visualizer active"
+        else -> "Audio visualizer idle"
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .semantics { contentDescription = a11yLabel }
+    ) {
         val totalWidth = size.width
         val maxHeight = size.height
-        val barWidth = (totalWidth / barCount) * 0.65f
-        val gap = (totalWidth - (barWidth * barCount)) / (barCount - 1)
-        val mid = (barCount - 1) / 2.0f
+        val barWidth = (totalWidth / safeBarCount) * 0.65f
+        val gap = (totalWidth - (barWidth * safeBarCount)) / (safeBarCount - 1)
+        val mid = (safeBarCount - 1) / 2.0f
+        val clampedLevel = audioLevel.coerceIn(0f, 1f)
 
-        for (i in 0 until barCount) {
+        for (i in 0 until safeBarCount) {
             val x = i * (barWidth + gap)
             val centerDist = 1.0f - (abs(i - mid) / mid)
             val bellHump = (centerDist * centerDist).coerceIn(0.1f, 1f)
@@ -59,14 +78,14 @@ fun WaveformVisualizer(
             val dynamicH = if (isMuted) {
                 baseH
             } else {
-                baseH + (audioLevel * (maxHeight - baseH) * bellHump * (0.6f + idleWave * 0.4f))
+                baseH + (clampedLevel * (maxHeight - baseH) * bellHump * (0.6f + idleWave * 0.4f))
             }.coerceIn(2.dp.toPx(), maxHeight)
 
             val y = (maxHeight - dynamicH) / 2f
 
             val color = when {
                 isMuted -> Color(0xFFFF3366).copy(alpha = 0.5f)
-                audioLevel > 0.1f -> accentColor.copy(alpha = (0.4f + bellHump * 0.6f).coerceIn(0f, 1f))
+                clampedLevel > 0.1f -> accentColor.copy(alpha = (0.4f + bellHump * 0.6f).coerceIn(0f, 1f))
                 else -> accentColor.copy(alpha = (0.2f + bellHump * 0.25f).coerceIn(0f, 1f))
             }
 

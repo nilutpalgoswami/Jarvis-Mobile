@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LogDao {
-    @Query("SELECT * FROM terminal_logs ORDER BY id DESC LIMIT :limit")
+    @Query("SELECT * FROM (SELECT * FROM terminal_logs ORDER BY id DESC LIMIT :limit) ORDER BY id ASC")
     fun getRecentLogs(limit: Int = 100): Flow<List<LogEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

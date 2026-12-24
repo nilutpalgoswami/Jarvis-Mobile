@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -54,7 +53,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.JarvisState
-import com.example.ui.theme.BorderBright
 import com.example.ui.theme.BorderDim
 import com.example.ui.theme.HologramDark
 import com.example.ui.theme.TextHoloCyan
@@ -68,8 +66,7 @@ fun CommandInputBar(
     isMuted: Boolean,
     accentColor: Color,
     onSendCommand: (String) -> Unit,
-    onStartListening: () -> Unit,
-    onStopListening: () -> Unit,
+    onToggleListening: () -> Unit,
     onToggleMute: () -> Unit,
     onInterrupt: () -> Unit,
     onExecuteProtocol: (String) -> Unit
@@ -81,7 +78,7 @@ fun CommandInputBar(
     val infiniteTransition = rememberInfiniteTransition(label = "MicHalo")
     val micPulse by infiniteTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.25f,
+        targetValue = 1.18f,
         animationSpec = infiniteRepeatable(
             animation = tween(800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -102,21 +99,20 @@ fun CommandInputBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ProtocolChip("DIAGNOSTICS", "STATUS", accentColor, onExecuteProtocol)
-            ProtocolChip("SECURITY SWEEP", "SECURITY", Color(0xFFFF9500), onExecuteProtocol)
+            ProtocolChip("LOCAL CHECK", "SECURITY", Color(0xFFFF9500), onExecuteProtocol)
             ProtocolChip("MORNING BRIEF", "BRIEFING", Color(0xFF00FF88), onExecuteProtocol)
-            ProtocolChip("WEATHER RADAR", "WEATHER", accentColor, onExecuteProtocol)
+            ProtocolChip("WEATHER INFO", "WEATHER", accentColor, onExecuteProtocol)
             ProtocolChip("MEMORY BANK", "MEMORY", Color(0xFFB042FF), onExecuteProtocol)
             ProtocolChip("PURGE LOGS", "CLEAR_LOGS", Color(0xFFFF2A4A), onExecuteProtocol)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Command Bar + Voice Buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Text Input
             OutlinedTextField(
                 value = textInput,
                 onValueChange = { textInput = it },
@@ -175,51 +171,52 @@ fun CommandInputBar(
                 }
             )
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
-            // Interrupt Button (active when speaking)
-            if (state == JarvisState.SPEAKING) {
+            // Interrupt Button (active when speaking or thinking)
+            if (state == JarvisState.SPEAKING || state == JarvisState.THINKING) {
                 IconButton(
                     onClick = onInterrupt,
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .background(Color(0xFF22000A), CircleShape)
                         .border(1.5.dp, Color(0xFFFF3366), CircleShape)
                         .testTag("interrupt_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.StopCircle,
-                        contentDescription = "Stop Speech",
+                        contentDescription = "Stop Processing or Speech",
                         tint = Color(0xFFFF3366),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
 
             // Mute Button
             IconButton(
                 onClick = onToggleMute,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .background(HologramDark, CircleShape)
                     .border(1.dp, if (isMuted) Color(0xFFFF3366) else BorderDim, CircleShape)
                     .testTag("mute_toggle_button")
             ) {
                 Icon(
                     imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                    contentDescription = "Toggle Mute",
+                    contentDescription = if (isMuted) "Unmute Microphone and Voice" else "Mute Microphone and Voice",
                     tint = if (isMuted) Color(0xFFFF3366) else TextHoloCyan,
                     modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
-            // Main Voice Button (Tap to talk or Hold to talk)
+            // Main Voice Toggle Button (single click handler — eliminates onPress/onTap race condition)
             val isListening = state == JarvisState.LISTENING
-            Box(
-                contentAlignment = Alignment.Center,
+            IconButton(
+                onClick = onToggleListening,
+                enabled = !isMuted,
                 modifier = Modifier
                     .size(52.dp)
                     .scale(if (isListening) micPulse else 1f)
@@ -234,39 +231,27 @@ fun CommandInputBar(
                     .border(
                         width = if (isListening) 2.dp else 1.5.dp,
                         color = when {
-                            isMuted -> Color(0xFFFF3366)
+                            isMuted -> Color(0xFFFF3366).copy(alpha = 0.6f)
                             isListening -> Color(0xFF00FF88)
                             else -> accentColor
                         },
                         shape = CircleShape
                     )
-                    .pointerInput(isMuted) {
-                        detectTapGestures(
-                            onPress = {
-                                if (!isMuted) {
-                                    onStartListening()
-                                    tryAwaitRelease()
-                                    onStopListening()
-                                }
-                            },
-                            onTap = {
-                                if (!isMuted) {
-                                    if (isListening) onStopListening() else onStartListening()
-                                }
-                            }
-                        )
-                    }
                     .testTag("voice_listen_button")
             ) {
                 Icon(
                     imageVector = Icons.Default.Mic,
-                    contentDescription = "Voice Input",
+                    contentDescription = when {
+                        isMuted -> "Voice Input Disabled While Muted"
+                        isListening -> "Stop Voice Input"
+                        else -> "Start Voice Input"
+                    },
                     tint = when {
-                        isMuted -> Color(0xFFFF3366)
+                        isMuted -> Color(0xFFFF3366).copy(alpha = 0.6f)
                         isListening -> Color(0xFF00FF88)
                         else -> accentColor
                     },
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -281,18 +266,25 @@ fun ProtocolChip(
     onClick: (String) -> Unit
 ) {
     Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .background(HologramDark, RoundedCornerShape(4.dp))
-            .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+            .minimumInteractiveComponentSize()
             .clickable { onClick(protocolKey) }
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("protocol_chip_${protocolKey.lowercase()}")
     ) {
-        Text(
-            text = "▸ $name",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = color
-        )
+        Box(
+            modifier = Modifier
+                .background(HologramDark, RoundedCornerShape(4.dp))
+                .border(1.dp, color.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "▸ $name",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = color
+            )
+        }
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,12 +62,10 @@ fun TerminalLogView(
             .background(HologramDark.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
             .border(1.dp, BorderDim, RoundedCornerShape(6.dp))
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             // Header
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -86,18 +86,17 @@ fun TerminalLogView(
                 }
                 IconButton(
                     onClick = onClearLogs,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.testTag("clear_logs_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Clear Terminal",
+                        contentDescription = "Clear Terminal Logs",
                         tint = TextHoloDim,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Divider
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -106,10 +105,12 @@ fun TerminalLogView(
             )
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Log entries
+            // Chronological log entries (oldest top -> newest bottom)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("terminal_log_list"),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
                 if (logs.isEmpty()) {
@@ -140,6 +141,7 @@ fun TerminalLogRow(log: LogItem, accentColor: Color) {
         "JARVIS" -> Color(0xFF00FF88)
         "MEM" -> Color(0xFFFF9500)
         "WARN", "ALERT", "API_ERR" -> Color(0xFFFF2A4A)
+        "API_INFO" -> Color(0xFFFFCC00)
         else -> TextHoloCyan
     }
 
@@ -154,7 +156,7 @@ fun TerminalLogRow(log: LogItem, accentColor: Color) {
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
             color = TextHoloDim,
-            modifier = Modifier.width(52.dp)
+            modifier = Modifier.width(50.dp)
         )
         Text(
             text = "[${log.tag}]",
@@ -162,7 +164,7 @@ fun TerminalLogRow(log: LogItem, accentColor: Color) {
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             color = tagColor,
-            modifier = Modifier.width(52.dp)
+            modifier = Modifier.widthIn(min = 64.dp).padding(end = 4.dp)
         )
         Text(
             text = log.message,

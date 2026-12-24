@@ -6,6 +6,19 @@ import com.example.data.model.JarvisState
 import com.example.data.model.LogItem
 import com.example.data.model.TelemetryData
 
+enum class DiagnosticStatus {
+    PASS,
+    WARN,
+    INFO,
+    FAIL
+}
+
+data class DiagnosticCheck(
+    val name: String,
+    val value: String,
+    val status: DiagnosticStatus
+)
+
 data class JarvisUiState(
     val assistantName: String = "JARVIS",
     val userName: String = "Sir",
@@ -15,7 +28,8 @@ data class JarvisUiState(
     val audioLevel: Float = 0f,
     val logs: List<LogItem> = emptyList(),
     val memories: List<MemoryEntity> = emptyList(),
-    val lastResponse: String = "All systems operational. Standing by for instructions.",
+    val lastResponse: String = "Local systems ready. Standing by for your command.",
+    val lastResponseIsError: Boolean = false,
     val isMuted: Boolean = false,
     val isPushToTalk: Boolean = false,
     val ttsPitch: Float = 0.95f,
@@ -23,5 +37,9 @@ data class JarvisUiState(
     val isSettingsOpen: Boolean = false,
     val isMemoryBankOpen: Boolean = false,
     val isSecuritySweepOpen: Boolean = false,
-    val isApiKeyPresent: Boolean = false
+    val isApiKeyPresent: Boolean = false,
+    val isSpeechAvailable: Boolean = false,
+    val isTtsReady: Boolean = false,
+    val hasAudioPermission: Boolean = false,
+    val localDiagnostics: List<DiagnosticCheck> = emptyList()
 )

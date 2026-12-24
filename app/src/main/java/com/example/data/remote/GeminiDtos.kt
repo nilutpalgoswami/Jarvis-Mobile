@@ -23,14 +23,22 @@ data class GeminiPart(
 
 @JsonClass(generateAdapter = true)
 data class GeminiGenerationConfig(
-    @field:Json(name = "temperature") val temperature: Float = 0.7f,
-    @field:Json(name = "maxOutputTokens") val maxOutputTokens: Int = 1000
+    // Omit legacy sampling parameters (temperature/topP/topK) by default for Gemini 3.x compatibility.
+    @field:Json(name = "temperature") val temperature: Float? = null,
+    @field:Json(name = "maxOutputTokens") val maxOutputTokens: Int = 1024
 )
 
 @JsonClass(generateAdapter = true)
 data class GeminiResponse(
     @field:Json(name = "candidates") val candidates: List<GeminiCandidate>? = null,
+    @field:Json(name = "promptFeedback") val promptFeedback: GeminiPromptFeedback? = null,
     @field:Json(name = "error") val error: GeminiError? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class GeminiPromptFeedback(
+    @field:Json(name = "blockReason") val blockReason: String? = null,
+    @field:Json(name = "blockReasonMessage") val blockReasonMessage: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -42,5 +50,6 @@ data class GeminiCandidate(
 @JsonClass(generateAdapter = true)
 data class GeminiError(
     @field:Json(name = "code") val code: Int? = null,
-    @field:Json(name = "message") val message: String? = null
+    @field:Json(name = "message") val message: String? = null,
+    @field:Json(name = "status") val status: String? = null
 )

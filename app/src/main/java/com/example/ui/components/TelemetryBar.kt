@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TelemetryData
@@ -33,6 +33,41 @@ fun TelemetryBar(
     telemetry: TelemetryData,
     accentColor: Color
 ) {
+    val batteryVal = telemetry.batteryPct?.let { "$it%" } ?: "N/A"
+    val batterySub = when {
+        telemetry.isCharging -> "CHG"
+        telemetry.batteryTemp != null -> "${telemetry.batteryTemp.toInt()}°C"
+        else -> "--"
+    }
+    val batteryColor = if (telemetry.batteryPct != null && telemetry.batteryPct < 20) {
+        Color(0xFFFF2A4A)
+    } else {
+        accentColor
+    }
+
+    val ramVal = telemetry.memoryUsagePct?.let { "$it%" } ?: "N/A"
+    val ramSub = telemetry.memoryUsedMb?.let { "${it}MB" } ?: "--"
+    val ramColor = if (telemetry.memoryUsagePct != null && telemetry.memoryUsagePct > 80) {
+        Color(0xFFFF9500)
+    } else {
+        accentColor
+    }
+
+    val storageVal = telemetry.storageFreeGb?.let { "${it.toInt()}GB" } ?: "N/A"
+
+    val linkColor = when (telemetry.networkStatus) {
+        "OFFLINE" -> Color(0xFFFF9500)
+        "UNKNOWN" -> TextHoloDim
+        else -> if (telemetry.isNetworkValidated) Color(0xFF00FF88) else accentColor
+    }
+    val linkLabel = when (telemetry.networkStatus) {
+        "CELLULAR" -> "CELL"
+        "ETHERNET" -> "ETH"
+        "BLUETOOTH" -> "BT"
+        "CONNECTED" -> "NET"
+        else -> telemetry.networkStatus
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -41,30 +76,30 @@ fun TelemetryBar(
     ) {
         TelemetryChip(
             label = "PWR",
-            value = "${telemetry.batteryPct}%",
-            sub = if (telemetry.isCharging) "CHG" else "${telemetry.batteryTemp.toInt()}°C",
-            color = if (telemetry.batteryPct < 20) Color(0xFFFF2A4A) else accentColor,
+            value = batteryVal,
+            sub = batterySub,
+            color = batteryColor,
             modifier = Modifier.weight(1f)
         )
         TelemetryChip(
             label = "RAM",
-            value = "${telemetry.memoryUsagePct}%",
-            sub = "${telemetry.memoryUsedMb}MB",
-            color = if (telemetry.memoryUsagePct > 80) Color(0xFFFF9500) else accentColor,
+            value = ramVal,
+            sub = ramSub,
+            color = ramColor,
             modifier = Modifier.weight(1f)
         )
         TelemetryChip(
             label = "STOR",
-            value = "${telemetry.storageFreeGb.toInt()}GB",
-            sub = "FREE",
+            value = storageVal,
+            sub = if (telemetry.storageFreeGb != null) "FREE" else "--",
             color = accentColor,
             modifier = Modifier.weight(1f)
         )
         TelemetryChip(
             label = "LINK",
-            value = if (telemetry.networkStatus.contains("WIFI")) "WIFI 6" else "SECURE",
+            value = linkLabel,
             sub = telemetry.uptimeFormatted,
-            color = Color(0xFF00FF88),
+            color = linkColor,
             modifier = Modifier.weight(1.1f)
         )
     }
@@ -95,13 +130,16 @@ fun TelemetryChip(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextHoloDim
+                    color = TextHoloDim,
+                    maxLines = 1
                 )
                 Text(
                     text = sub,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 8.sp,
-                    color = color.copy(alpha = 0.8f)
+                    color = color.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.height(2.dp))
@@ -110,7 +148,9 @@ fun TelemetryChip(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = TextHoloWhite
+                color = TextHoloWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -14,6 +14,7 @@ import com.example.data.model.TelemetryData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class TelemetryRepository(private val context: Context) {
@@ -26,48 +27,91 @@ class TelemetryRepository(private val context: Context) {
     }
 
     fun captureTelemetry(): TelemetryData {
-        // Battery
-        val batteryFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val batteryIntent = context.registerReceiver(null, batteryFilter)
-        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: 100
-        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: 100
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100 / scale) else 100
+        // Battery (never fabricate 100% or 28.0°C when extras are absent)
+        val batteryIntent = try {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {
+            null
+        }
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryPct = if (level >= 0 && scale > 0) ((level * 100) / scale).coerceIn(0, 100) else null
 
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-        val rawTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 280) ?: 280
-        val batteryTemp = rawTemp / 10.0f
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val rawTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val batteryTemp = if (rawTemp != Int.MIN_VALUE && rawTemp > -500 && rawTemp < 1500) {
+            rawTemp / 10.0f
+        } else {
+            null
+        }
 
         // RAM Memory
-        val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memInfo = ActivityManager.MemoryInfo()
-        actManager?.getMemoryInfo(memInfo)
-        val totalMb = memInfo.totalMem / (1024 * 1024)
-        val availMb = memInfo.availMem / (1024 * 1024)
-        val usedMb = (totalMb - availMb).coerceAtLeast(0)
-        val memUsagePct = if (totalMb > 0) ((usedMb * 100) / totalMb).toInt() else 0
+        val (usedMb, totalMb, memUsagePct) = try {
+            val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (actManager != null) {
+                val memInfo = ActivityManager.MemoryInfo()
+                actManager.getMemoryInfo(memInfo)
+                val total = memInfo.totalMem / (1024L * 1024L)
+                val avail = memInfo.availMem / (1024L * 1024L)
+                if (total > 0L) {
+                    val used = (total - avail).coerceAtLeast(0L)
+                    val pct = ((used * 100L) / total).toInt().coerceIn(0, 100)
+                    Triple(used, total, pct)
+                } else {
+                    Triple(null, null, null)
+                }
+            } else {
+                Triple(null, null, null)
+            }
+        } catch (_: Exception) {
+            Triple(null, null, null)
+        }
 
         // Storage
-        val dataDir = Environment.getDataDirectory()
-        val statFs = StatFs(dataDir.path)
-        val blockSize = statFs.blockSizeLong
-        val totalBlocks = statFs.blockCountLong
-        val availBlocks = statFs.availableBlocksLong
-        val totalGb = (totalBlocks * blockSize).toFloat() / (1024f * 1024f * 1024f)
-        val freeGb = (availBlocks * blockSize).toFloat() / (1024f * 1024f * 1024f)
-        val storagePct = if (totalGb > 0) (((totalGb - freeGb) / totalGb) * 100).toInt() else 0
+        val (freeGb, totalGb, storagePct) = try {
+            val dataDir = Environment.getDataDirectory()
+            val statFs = StatFs(dataDir.path)
+            val blockSize = statFs.blockSizeLong
+            val totalBlocks = statFs.blockCountLong
+            val availBlocks = statFs.availableBlocksLong
+            val totalBytes = totalBlocks.toDouble() * blockSize.toDouble()
+            val freeBytes = availBlocks.toDouble() * blockSize.toDouble()
+            val divisor = 1024.0 * 1024.0 * 1024.0
+            if (totalBytes > 0.0) {
+                val tGb = (totalBytes / divisor).toFloat()
+                val fGb = (freeBytes / divisor).toFloat().coerceAtLeast(0f)
+                val pct = (((totalBytes - freeBytes) / totalBytes) * 100.0).toInt().coerceIn(0, 100)
+                Triple(fGb, tGb, pct)
+            } else {
+                Triple(null, null, null)
+            }
+        } catch (_: Exception) {
+            Triple(null, null, null)
+        }
 
-        // Network
-        val connMgr = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val activeNet = connMgr?.activeNetwork
-        val caps = connMgr?.getNetworkCapabilities(activeNet)
-        val netStatus = when {
-            caps == null -> "OFFLINE / LOCAL LINK"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "SECURE (WIFI 6)"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "SECURE (5G ULTRA)"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ETHERNET LINK"
-            else -> "CONNECTED"
+        // Network (truthful transport labels only)
+        val (netStatus, isValidated) = try {
+            val connMgr = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val activeNet = connMgr?.activeNetwork
+            val caps = if (activeNet != null) connMgr.getNetworkCapabilities(activeNet) else null
+            val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            val label = when {
+                connMgr == null -> "UNKNOWN"
+                caps == null -> "OFFLINE"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WIFI"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "CELLULAR"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ETHERNET"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> "BLUETOOTH"
+                else -> "CONNECTED"
+            }
+            label to validated
+        } catch (_: SecurityException) {
+            "UNKNOWN" to false
+        } catch (_: Exception) {
+            "UNKNOWN" to false
         }
 
         // Uptime
@@ -75,7 +119,7 @@ class TelemetryRepository(private val context: Context) {
         val hours = TimeUnit.MILLISECONDS.toHours(uptimeMillis)
         val minutes = TimeUnit.MILLISECONDS.toMinutes(uptimeMillis) % 60
         val seconds = TimeUnit.MILLISECONDS.toSeconds(uptimeMillis) % 60
-        val uptimeStr = String.format("%02d:%02d:%02d", hours, minutes, seconds)
+        val uptimeStr = String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
 
         return TelemetryData(
             batteryPct = batteryPct,
@@ -88,8 +132,9 @@ class TelemetryRepository(private val context: Context) {
             storageTotalGb = totalGb,
             storageUsagePct = storagePct,
             networkStatus = netStatus,
+            isNetworkValidated = isValidated,
             uptimeFormatted = uptimeStr,
-            cpuGovernor = if (isCharging) "OVERCLOCKED" else "OPTIMAL"
+            cpuGovernor = "NOT AVAILABLE"
         )
     }
 }
